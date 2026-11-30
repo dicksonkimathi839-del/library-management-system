@@ -30,12 +30,31 @@ library-management-system/
 ├── api/
 │   ├── prisma/
 │   │   ├── schema.prisma
+│   │   ├── migrations/
 │   │   └── seed.ts
 │   ├── src/
-│   │   └── prisma/
-│   │       └── prisma.service.ts
-│   ├── .env.example
-│   └── package.json
+│   │   ├── borrow-requests/
+│   │   │   ├── dto/
+│   │   │   ├── borrow-requests.controller.ts
+│   │   │   ├── borrow-requests.service.ts
+│   │   │   ├── borrow-requests.module.ts
+│   │   │   ├── fine-calculator.ts
+│   │   │   └── fine-calculator.spec.ts
+│   │   ├── bookings/
+│   │   │   ├── dto/
+│   │   │   ├── bookings.controller.ts
+│   │   │   ├── bookings.service.ts
+│   │   │   └── bookings.module.ts
+│   │   ├── auth/
+│   │   ├── prisma/
+│   │   └── app.module.ts
+│   ├── package.json
+│   └── .env.example
+├── client/
+│   ├── src/
+│   ├── package.json
+│   └── vite.config.js
+├── docs/
 ├── README.md
 └── .gitignore
 ```
@@ -255,3 +274,51 @@ database seeding.
 
 The additional Review model demonstrates how related entities
 can be connected through relational database design.
+
+
+## Borrow Tracking, Space Booking and Admin Routes
+
+The NestJS API includes server-side borrow tracking and space booking functionality.
+
+### Borrow Requests
+
+- `POST /borrow-requests` creates a borrow request for the authenticated patron.
+- `GET /borrow-requests/mine` lists the authenticated patron's requests.
+- `PATCH /borrow-requests/:id/cancel` allows a patron to cancel an eligible request.
+- `GET /borrow-requests/admin` provides librarian access to borrow requests.
+- `PATCH /borrow-requests/admin/:id/status` allows librarians to manage request statuses.
+- Borrow status transitions update book availability and calculate fines on late returns.
+
+### Fine Calculator
+
+The pure TypeScript utility is located at:
+
+`api/src/borrow-requests/fine-calculator.ts`
+
+Its Jest tests are located at:
+
+`api/src/borrow-requests/fine-calculator.spec.ts`
+
+### Space Bookings
+
+- `POST /bookings` creates a booking for an authenticated user.
+- `GET /bookings/mine` lists the user's bookings.
+- `GET /bookings/admin` provides librarian access to booking records.
+- `PATCH /bookings/admin/:id/status` updates booking status.
+- The booking service checks overlapping active bookings using Prisma `findFirst` and rejects conflicts.
+
+### Backend Setup
+
+From the repository root:
+
+```bash
+cd api
+npm install
+npx prisma generate
+npx prisma migrate dev
+npm run build
+npm test -- --runInBand
+```
+
+Configure `DATABASE_URL` in `api/.env` before running database migrations.
+
