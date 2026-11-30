@@ -1,15 +1,18 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
-
 import { PrismaService } from '../prisma/prisma.service';
+import { BookingsService } from '../bookings/bookings.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
 
 @Injectable()
 export class SpacesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bookingsService: BookingsService,
+  ) {}
 
   async createBooking(userId: number, dto: CreateBookingDto) {
     if (dto.startTime >= dto.endTime) {
@@ -20,72 +23,50 @@ export class SpacesService {
 
     const date = new Date(`${dto.date}T00:00:00.000Z`);
 
-    if (Number.isNaN(date.getTime())) {
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== dto.date
+    ) {
       throw new BadRequestException('Invalid booking date.');
     }
 
-    const now = new Date();
-    const today = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
-      ),
+    const startAt = new Date(
+      `${dto.date}T${dto.startTime}:00.000Z`,
+    );
+    const endAt = new Date(
+      `${dto.date}T${dto.endTime}:00.000Z`,
     );
 
-    if (date < today) {
-      throw new BadRequestException(
-        'Booking date cannot be in the past.',
-      );
-    }
-
-    const existingBookings =
-      await this.prisma.spaceBooking.findMany({
-        where: {
-          space: dto.space,
-          date,
-        },
-      });
-
-    const conflict = existingBookings.some(
-      (booking) =>
-        dto.startTime < booking.endTime &&
-        dto.endTime > booking.startTime,
-    );
-
-    if (conflict) {
-      throw new ConflictException(
-        'This space is already booked during the selected time.',
-      );
-    }
-
-    return this.prisma.spaceBooking.create({
-      data: {
-        space: dto.space,
-        date,
-        startTime: dto.startTime,
-        endTime: dto.endTime,
-        userId,
+    const space = await this.prisma.space.upsert({
+      where: { name: dto.space },
+      update: {},
+      create: {
+        name: dto.space,
+        description: `Library ${dto.space.toLowerCase()}`,
+        capacity: 1,
+        isActive: true,
       },
-      select: {
-        id: true,
-        space: true,
-        date: true,
-        startTime: true,
-        endTime: true,
-        userId: true,
-        createdAt: true,
-      },
+    });
+
+    return this.bookingsService.create(userId, {
+      spaceId: space.id,
+      startAt: startAt.toISOString(),
+      endAt: endAt.toISOString(),
     });
   }
 
   async getMyBookings(userId: number) {
-    return this.prisma.spaceBooking.findMany({
-      where: { userId },
-      orderBy: [
-        { date: 'asc' },
-        { startTime: 'asc' },
-      ],
-    });
+    const bookings = await this.bookingsService.findMine(userId);
+
+    return bookings.map((booking) => ({
+      id: booking.id,
+      space: booking.space.name,
+      date: booking.startAt.toISOString().slice(0, 10),
+      startTime: booking.startAt.toISOString().slice(11, 16),
+      endTime: booking.endAt.toISOString().slice(11, 16),
+      userId: booking.userId,
+      status: booking.status,
+      createdAt: booking.createdAt,
+    }));
   }
 }
