@@ -24,3 +24,33 @@ describe("calculateFine", () => {
     expect(calculateFine(dueDate, returnDate, ratePerDay)).toBe(0);
   });
 });
+
+  it("rejects an invalid due date", () => {
+    expect(() =>
+      calculateFine(new Date("invalid"), new Date(), 20),
+    ).toThrow("Invalid date provided");
+  });
+
+  it("rejects an invalid return date", () => {
+    expect(() =>
+      calculateFine(new Date(), new Date("invalid"), 20),
+    ).toThrow("Invalid date provided");
+  });
+
+  it("rejects a negative daily fine rate", () => {
+    expect(() =>
+      calculateFine(new Date(), new Date(), -10),
+    ).toThrow("Rate per day must be a non-negative number");
+  });
+
+  it("rejects a NaN daily fine rate", () => {
+    expect(() =>
+      calculateFine(new Date(), new Date(), NaN),
+    ).toThrow("Rate per day must be a non-negative number");
+  });
+
+  it("rejects an infinite daily fine rate", () => {
+    expect(() =>
+      calculateFine(new Date(), new Date(), Infinity),
+    ).toThrow("Rate per day must be a non-negative number");
+  });
