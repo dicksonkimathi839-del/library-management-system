@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ConflictException,
@@ -32,43 +33,46 @@ export class BookingsService {
       );
     }
 
-    const space = await this.prisma.space.findUnique({
-      where: { id: dto.spaceId },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT pg_advisory_xact_lock(73421, ${dto.spaceId})
+      `;
 
-    if (!space || !space.isActive) {
-      throw new NotFoundException('Active booking space not found.');
-    }
+      const space = await tx.space.findUnique({
+        where: { id: dto.spaceId },
+      });
 
-    // Find any active booking whose time overlaps the requested interval.
-    const conflict = await this.prisma.booking.findFirst({
-      where: {
-        spaceId: dto.spaceId,
-        status: {
-          in: [BookingStatus.PENDING, BookingStatus.CONFIRMED],
+      if (!space || !space.isActive) {
+        throw new NotFoundException('Active booking space not found.');
+      }
+
+      const conflict = await tx.booking.findFirst({
+        where: {
+          spaceId: dto.spaceId,
+          status: {
+            in: [BookingStatus.PENDING, BookingStatus.CONFIRMED],
+          },
+          startAt: { lt: endAt },
+          endAt: { gt: startAt },
         },
-        startAt: { lt: endAt },
-        endAt: { gt: startAt },
-      },
-    });
+      });
 
-    if (conflict) {
-      throw new ConflictException(
-        'This space is already booked during the selected time.',
-      );
-    }
+      if (conflict) {
+        throw new ConflictException(
+          'This space is already booked during the selected time.',
+        );
+      }
 
-    return this.prisma.booking.create({
-      data: {
-        userId,
-        spaceId: dto.spaceId,
-        startAt,
-        endAt,
-        notes: dto.notes,
-      },
-      include: {
-        space: true,
-      },
+      return tx.booking.create({
+        data: {
+          userId,
+          spaceId: dto.spaceId,
+          startAt,
+          endAt,
+          notes: dto.notes,
+        },
+        include: { space: true },
+      });
     });
   }
 
@@ -105,12 +109,22 @@ export class BookingsService {
       throw new NotFoundException('Booking not found.');
     }
 
-    if (
-      booking.status === BookingStatus.CANCELLED ||
-      booking.status === BookingStatus.COMPLETED
-    ) {
+    const allowedTransitions: Record<BookingStatus, BookingStatus[]> = {
+      [BookingStatus.PENDING]: [
+        BookingStatus.CONFIRMED,
+        BookingStatus.CANCELLED,
+      ],
+      [BookingStatus.CONFIRMED]: [
+        BookingStatus.COMPLETED,
+        BookingStatus.CANCELLED,
+      ],
+      [BookingStatus.CANCELLED]: [],
+      [BookingStatus.COMPLETED]: [],
+    };
+
+    if (!allowedTransitions[booking.status].includes(status)) {
       throw new BadRequestException(
-        'A cancelled or completed booking cannot be changed.',
+        `Cannot change booking status from ${booking.status} to ${status}.`,
       );
     }
 
